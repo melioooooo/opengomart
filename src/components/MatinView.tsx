@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import type { ClothingItem } from '../types';
 import type { UserProfile } from '../App';
 import { stylistEngine } from '../services/stylistEngine';
+import { getCategorySvg } from '../utils/fashionAssets';
 
 interface MatinViewProps {
   items: ClothingItem[];
@@ -184,18 +185,14 @@ export default function MatinView({ items, profile, showToast, onOpenSettings }:
               <div className="flatlay" style={{ minHeight: 200 }}>
                 {outfit.map((item, i) => (
                   <div key={item.id} className="flatlay-item animate-fade" style={{ animationDelay: `${i * 80}ms` }}>
-                    {item.imageUrl ? (
-                      <img src={item.imageUrl} alt={item.name} style={{ maxWidth: 90, maxHeight: 110 }} />
-                    ) : (
-                      <div style={{
-                        width: 80, height: 100,
-                        background: `linear-gradient(145deg, ${item.color || '#2a2a30'}, #1A1A20)`,
-                        borderRadius: 'var(--r-md)', display: 'flex', alignItems: 'center',
-                        justifyContent: 'center', fontSize: 28,
-                      }}>
-                        {item.category === 'hauts' ? '👕' : item.category === 'bas' ? '👖' : item.category === 'chaussures' ? '👟' : '👔'}
-                      </div>
-                    )}
+                    <img
+                      src={item.imageUrl || getCategorySvg(item.category)}
+                      alt={item.name}
+                      style={{ maxWidth: 90, maxHeight: 110, objectFit: 'contain', borderRadius: 'var(--r-md)' }}
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = getCategorySvg(item.category);
+                      }}
+                    />
                     <span style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center', maxWidth: 90, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.name}
                     </span>

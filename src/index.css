@@ -401,7 +401,7 @@ textarea.input { resize: none; }
   width: 100%;
   max-width: 480px;
   z-index: 90;
-  padding: 0 12px 16px;
+  padding: 0 12px calc(14px + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
 }
 
@@ -411,7 +411,7 @@ textarea.input { resize: none; }
 
 .bottom-nav-inner {
   pointer-events: auto;
-  background: rgba(20,20,23,0.92);
+  background: rgba(20,20,23,0.94);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--border-default);
@@ -421,6 +421,36 @@ textarea.input { resize: none; }
   align-items: center;
   justify-content: space-around;
   padding: 6px 4px;
+}
+
+/* ── Floating Action Button (FAB) ───────────────────────────── */
+.fab {
+  position: fixed;
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  right: 18px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #F2BC72 0%, #E8A44A 100%);
+  color: #0C0C0E;
+  font-weight: 800;
+  box-shadow: 0 8px 24px rgba(232, 164, 74, 0.4), 0 2px 6px rgba(0,0,0,0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 85;
+  cursor: pointer;
+  border: 2px solid rgba(255,255,255,0.25);
+  transition: transform var(--t-fast) var(--spring), box-shadow var(--t-fast);
+}
+
+.fab:hover {
+  transform: scale(1.08) translateY(-2px);
+  box-shadow: 0 12px 30px rgba(232, 164, 74, 0.5);
+}
+
+.fab:active {
+  transform: scale(0.94);
 }
 
 .nav-btn {

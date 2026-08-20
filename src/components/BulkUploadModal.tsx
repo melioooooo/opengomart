@@ -1,21 +1,29 @@
 import { useState, useRef, useCallback } from 'react';
 import { db } from '../db';
-import type { ClothingItem } from '../types';
+import { processImageFile, analyzeFilename } from '../services/imageProcessor';
+import type { ClothingItem, CategoryType } from '../types';
 
 interface BulkUploadModalProps {
   onClose: () => void;
   onSave: (count: number) => void;
 }
 
-const CATEGORIES = ['hauts', 'bas', 'robes', 'vestes', 'chaussures', 'accessoires', 'sous-vêtements', 'autre'];
+const CATEGORIES: { id: CategoryType; label: string; emoji: string }[] = [
+  { id: 'hauts', label: 'Hauts', emoji: '👕' },
+  { id: 'bas', label: 'Bas', emoji: '👖' },
+  { id: 'robes', label: 'Robes', emoji: '👗' },
+  { id: 'vestes', label: 'Vestes', emoji: '🧥' },
+  { id: 'chaussures', label: 'Chaussures', emoji: '👟' },
+  { id: 'accessoires', label: 'Accessoires', emoji: '👜' },
+];
+
 const SEASONS: ClothingItem['seasons'] = ['printemps', 'été', 'automne', 'hiver'];
 
 interface PendingItem {
   id: string;
-  file: File;
   preview: string;
   name: string;
-  category: string;
+  category: CategoryType;
   color: string;
   brand: string;
   price: string;
@@ -24,70 +32,57 @@ interface PendingItem {
   error?: string;
 }
 
-function guessCategory(filename: string): string {
-  const f = filename.toLowerCase();
-  if (/shirt|tshirt|t-shirt|chemise|pull|hoodie|sweat|top|blouse/.test(f)) return 'hauts';
-  if (/pant|jean|short|skirt|jupe|legging|chino/.test(f)) return 'bas';
-  if (/dress|robe/.test(f)) return 'robes';
-  if (/jacket|veste|manteau|coat|blazer|parka/.test(f)) return 'vestes';
-  if (/shoe|sneaker|boot|heel|chaussure|basket/.test(f)) return 'chaussures';
-  if (/bag|sac|hat|chapeau|scarf|belt|accessoire/.test(f)) return 'accessoires';
-  return 'hauts';
-}
-
-function guessName(filename: string): string {
-  return filename
-    .replace(/\.[^.]+$/, '')
-    .replace(/[_\-]+/g, ' ')
-    .replace(/^\d+/, '')
-    .trim()
-    .replace(/\b\w/g, c => c.toUpperCase())
-    .substring(0, 50) || 'Nouveau vêtement';
-}
-
 export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProps) {
   const [items, setItems] = useState<PendingItem[]>([]);
   const [dragover, setDragover] = useState(false);
+  const [processingFiles, setProcessingFiles] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
   const [phase, setPhase] = useState<'upload' | 'edit' | 'saving' | 'done'>('upload');
   const [editingId, setEditingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const processFiles = useCallback(async (files: FileList | File[]) => {
-    const fileArr = Array.from(files).filter(f => f.type.startsWith('image/'));
+    const fileArr = Array.from(files).filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name));
     if (!fileArr.length) return;
 
-    const newItems: PendingItem[] = await Promise.all(
-      fileArr.map(file => new Promise<PendingItem>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const id = Math.random().toString(36).slice(2);
-          resolve({
-            id,
-            file,
-            preview: e.target?.result as string,
-            name: guessName(file.name),
-            category: guessCategory(file.name),
-            color: '',
-            brand: '',
-            price: '',
-            seasons: ['printemps', 'été', 'automne', 'hiver'],
-            done: false,
-          });
-        };
-        reader.readAsDataURL(file);
-      }))
-    );
+    setProcessingFiles(true);
 
-    setItems(prev => [...prev, ...newItems]);
-    if (newItems.length > 0) setPhase('edit');
+    const newItems: PendingItem[] = [];
+    for (const file of fileArr) {
+      try {
+        const analysis = analyzeFilename(file.name);
+        const processed = await processImageFile(file, 1080, 0.85);
+        newItems.push({
+          id: Math.random().toString(36).slice(2),
+          preview: processed.dataUrl,
+          name: analysis.name,
+          category: (analysis.category || 'hauts') as CategoryType,
+          color: analysis.color || '',
+          brand: '',
+          price: '',
+          seasons: ['printemps', 'été', 'automne', 'hiver'],
+          done: false,
+        });
+      } catch (err) {
+        console.error('Error processing bulk file:', file.name, err);
+      }
+    }
+
+    setProcessingFiles(false);
+    if (newItems.length > 0) {
+      setItems(prev => [...prev, ...newItems]);
+      setPhase('edit');
+    }
   }, []);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     setDragover(false);
-    processFiles(e.dataTransfer.files);
+    if (e.dataTransfer.files) {
+      processFiles(e.dataTransfer.files);
+    }
   }, [processFiles]);
 
   const updateItem = (id: string, patch: Partial<PendingItem>) => {
@@ -98,34 +93,26 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
     setItems(prev => prev.filter(it => it.id !== id));
   };
 
-  const toggleSeason = (id: string, season: string) => {
-    setItems(prev => prev.map(it =>
-      it.id !== id ? it : {
-        ...it,
-        seasons: it.seasons.includes(season)
-          ? it.seasons.filter(s => s !== season)
-          : [...it.seasons, season],
-      }
-    ));
-  };
-
   const saveAll = async () => {
+    if (!items.length) return;
     setSaving(true);
     setPhase('saving');
     let count = 0;
+
     for (const it of items) {
       try {
         const record: Omit<ClothingItem, 'id'> = {
           name: it.name || 'Vêtement',
-          category: it.category as ClothingItem['category'],
+          category: it.category,
           color: it.color || undefined,
-          brand: it.brand || undefined,
+          brand: it.brand.trim() || undefined,
           price: it.price ? parseFloat(it.price) : undefined,
           imageUrl: it.preview,
           seasons: it.seasons as ClothingItem['seasons'],
-          occasions: ['casual'],
+          occasions: ['casual', 'weekend'],
           wearCount: 0,
-          lastWorn: undefined,
+          status: 'propre',
+          condition: 'neuf',
           notes: '',
           tags: [],
           createdAt: new Date().toISOString(),
@@ -134,58 +121,100 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
         count++;
         setSavedCount(count);
         updateItem(it.id, { done: true });
-      } catch {
+      } catch (e) {
+        console.error('Failed to save bulk item:', e);
         updateItem(it.id, { error: 'Erreur' });
       }
     }
+
     setSaving(false);
     setPhase('done');
-    setTimeout(() => onSave(count), 1000);
+    setTimeout(() => {
+      onSave(count);
+    }, 1200);
   };
 
   const editingItem = editingId ? items.find(it => it.id === editingId) : null;
 
   return (
     <div className="overlay-bg" onClick={onClose}>
-      <div className="sheet" style={{ maxHeight: '96svh' }} onClick={e => e.stopPropagation()}>
+      <div
+        className="sheet"
+        style={{
+          maxHeight: '94svh',
+          display: 'flex',
+          flexDirection: 'column',
+          paddingBottom: 'env(safe-area-inset-bottom, 16px)',
+        }}
+        onClick={e => e.stopPropagation()}
+      >
         <div className="sheet-handle" />
         <div className="sheet-header">
           <div>
             <h2 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.3rem' }}>
               Import en masse
             </h2>
-            {items.length > 0 && (
-              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                {items.length} photo{items.length > 1 ? 's' : ''} sélectionnée{items.length > 1 ? 's' : ''}
-              </p>
-            )}
+            <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              {items.length > 0
+                ? `${items.length} photo${items.length > 1 ? 's' : ''} prêtes`
+                : 'Ajoute toutes les photos de ton dressing en une seule fois'}
+            </p>
           </div>
-          <button className="btn-icon-sm" onClick={onClose}>✕</button>
+          <button className="btn-icon-sm" onClick={onClose} aria-label="Fermer">✕</button>
         </div>
 
-        <div className="sheet-body" style={{ gap: 0, padding: 0 }}>
+        <div className="sheet-body" style={{ flex: 1, overflowY: 'auto', padding: 0 }}>
 
           {/* ── Phase: Upload ────────────────────────────── */}
           {phase === 'upload' && (
-            <div style={{ padding: 20 }}>
+            <div style={{ padding: 16 }}>
               <div
                 id="bulk-drop-zone"
                 className={`upload-zone ${dragover ? 'dragover' : ''}`}
-                style={{ minHeight: 200 }}
+                style={{ minHeight: 200, cursor: 'pointer', padding: '28px 16px' }}
                 onDragOver={e => { e.preventDefault(); setDragover(true); }}
                 onDragLeave={() => setDragover(false)}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <span style={{ fontSize: 48 }}>📸</span>
-                <p style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)' }}>
-                  Glisse tes photos ici
-                </p>
-                <p className="body-sm" style={{ maxWidth: 260 }}>
-                  Sélectionne autant de photos que tu veux. JPG, PNG, HEIC acceptés.
-                </p>
-                <button className="btn btn-amber" style={{ pointerEvents: 'none' }}>
-                  Parcourir mes photos
+                {processingFiles ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                    <span style={{ fontSize: 40, animation: 'spin 1s linear infinite' }}>⏳</span>
+                    <p style={{ fontWeight: 700, color: 'var(--amber)' }}>Traitement et optimisation des photos…</p>
+                  </div>
+                ) : (
+                  <>
+                    <span style={{ fontSize: 48 }}>📸</span>
+                    <p style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-primary)' }}>
+                      Glisse toutes tes photos ici
+                    </p>
+                    <p className="body-sm" style={{ textAlign: 'center', maxWidth: 280 }}>
+                      Sélectionne 10, 20 ou 50+ photos. Optimisation automatique et stockage 100% local.
+                    </p>
+                    <button type="button" className="btn btn-amber" style={{ pointerEvents: 'none', marginTop: 6 }}>
+                      Ouvrir ma galerie
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Action buttons on mobile */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '14px 8px' }}
+                  onClick={() => cameraInputRef.current?.click()}
+                >
+                  <span>📷</span> Prendre en rafale
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '14px 8px' }}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <span>🖼️</span> Tout importer
                 </button>
               </div>
 
@@ -198,13 +227,22 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
                 style={{ display: 'none' }}
                 onChange={e => e.target.files && processFiles(e.target.files)}
               />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                multiple
+                style={{ display: 'none' }}
+                onChange={e => e.target.files && processFiles(e.target.files)}
+              />
 
               {/* Tips */}
-              <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--bg-elevated)', padding: 14, borderRadius: 'var(--r-md)' }}>
                 {[
-                  '💡 Prends chaque vêtement en photo sur cintre ou à plat pour le meilleur résultat',
-                  '⚡ L\'IA devine automatiquement la catégorie depuis le nom du fichier',
-                  '🏷️ Tu peux éditer les détails de chaque pièce avant de sauvegarder',
+                  '⚡ L\'intelligence catégorise automatiquement chaque vêtement',
+                  '🔒 Zéro upload sur internet : tout est stocké dans la mémoire de ton téléphone',
+                  '✨ Tu peux ajuster les titres et catégories avant de valider',
                 ].map((tip, i) => (
                   <p key={i} style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
                     {tip}
@@ -219,10 +257,10 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
             <div>
               {/* Progress if saving */}
               {phase === 'saving' && (
-                <div style={{ padding: '12px 20px', background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border-subtle)' }}>
+                <div style={{ padding: '12px 16px', background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border-subtle)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <p style={{ fontSize: 13, fontWeight: 600 }}>Sauvegarde en cours…</p>
-                    <p style={{ fontSize: 13, color: 'var(--amber)' }}>{savedCount}/{items.length}</p>
+                    <p style={{ fontSize: 13, fontWeight: 600 }}>Enregistrement local…</p>
+                    <p style={{ fontSize: 13, color: 'var(--amber)', fontWeight: 700 }}>{savedCount} / {items.length}</p>
                   </div>
                   <div className="progress-track">
                     <div className="progress-fill" style={{ width: `${(savedCount / items.length) * 100}%` }} />
@@ -231,16 +269,16 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
               )}
 
               {/* Thumbnail grid */}
-              <div style={{ padding: '12px 16px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+              <div style={{ padding: '12px 14px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
                 {items.map(it => (
                   <div
                     key={it.id}
                     id={`bulk-item-${it.id}`}
                     style={{
                       position: 'relative', borderRadius: 'var(--r-md)', overflow: 'hidden',
-                      border: `1px solid ${it.done ? 'rgba(107,158,122,0.5)' : editingId === it.id ? 'var(--amber)' : 'var(--border-subtle)'}`,
+                      border: `1.5px solid ${it.done ? 'var(--sage)' : editingId === it.id ? 'var(--amber)' : 'var(--border-subtle)'}`,
                       cursor: 'pointer', background: 'var(--bg-card)',
-                      transition: 'border-color 0.15s ease',
+                      transition: 'all 0.15s ease',
                     }}
                     onClick={() => phase === 'edit' && setEditingId(it.id === editingId ? null : it.id)}
                   >
@@ -248,8 +286,8 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
                     {/* Done overlay */}
                     {it.done && (
                       <div style={{
-                        position: 'absolute', inset: 0, background: 'rgba(107,158,122,0.4)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28,
+                        position: 'absolute', inset: 0, background: 'rgba(107,158,122,0.6)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, color: '#fff',
                       }}>
                         ✓
                       </div>
@@ -257,24 +295,25 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
                     {/* Label */}
                     <div style={{
                       position: 'absolute', bottom: 0, left: 0, right: 0,
-                      background: 'linear-gradient(transparent, rgba(0,0,0,0.7))',
-                      padding: '16px 6px 6px',
+                      background: 'linear-gradient(transparent, rgba(0,0,0,0.85))',
+                      padding: '14px 6px 6px',
                     }}>
                       <p style={{ fontSize: 10, fontWeight: 600, color: '#fff', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {it.name}
                       </p>
-                      <p style={{ fontSize: 9, color: 'rgba(255,255,255,0.6)' }}>{it.category}</p>
+                      <p style={{ fontSize: 9, color: 'var(--amber)' }}>{it.category}</p>
                     </div>
                     {/* Remove btn */}
                     {phase === 'edit' && (
                       <button
+                        type="button"
                         onClick={e => { e.stopPropagation(); removeItem(it.id); }}
                         style={{
                           position: 'absolute', top: 4, right: 4,
-                          width: 20, height: 20, borderRadius: '50%',
-                          background: 'rgba(0,0,0,0.6)', border: 'none', cursor: 'pointer',
+                          width: 22, height: 22, borderRadius: '50%',
+                          background: 'rgba(0,0,0,0.7)', border: 'none', cursor: 'pointer',
                           display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontSize: 10, color: '#fff',
+                          fontSize: 11, color: '#fff',
                         }}
                       >
                         ✕
@@ -290,12 +329,12 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
                       aspectRatio: '3/4', border: '2px dashed var(--border-default)',
                       borderRadius: 'var(--r-md)', display: 'flex', flexDirection: 'column',
                       alignItems: 'center', justifyContent: 'center', gap: 4,
-                      cursor: 'pointer', transition: 'all 0.15s',
+                      cursor: 'pointer', background: 'rgba(255,255,255,0.02)',
                     }}
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    <span style={{ fontSize: 24, color: 'var(--text-muted)' }}>+</span>
-                    <p style={{ fontSize: 10, color: 'var(--text-muted)', textAlign: 'center' }}>Ajouter</p>
+                    <span style={{ fontSize: 24, color: 'var(--amber)' }}>+</span>
+                    <p style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'center' }}>Ajouter d'autres</p>
                   </div>
                 )}
               </div>
@@ -313,35 +352,37 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
 
           {/* ── Phase: Done ──────────────────────────────── */}
           {phase === 'done' && (
-            <div style={{ padding: 32, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+            <div style={{ padding: '36px 20px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
               <span style={{ fontSize: 56 }}>🎉</span>
               <div>
-                <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.5rem', marginBottom: 6 }}>
-                  {savedCount} pièces ajoutées !
+                <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.6rem', color: 'var(--text-primary)', marginBottom: 6 }}>
+                  {savedCount} vêtements enregistrés !
                 </h3>
-                <p className="body-sm">Ton dressing est mis à jour. Les suggestions s'adaptent automatiquement.</p>
+                <p className="body-sm" style={{ maxWidth: 300, margin: '0 auto' }}>
+                  Ton dressing est à jour. Les suggestions stylistiques et calculs de coût par porté s'adaptent en direct.
+                </p>
               </div>
             </div>
           )}
         </div>
 
-        {/* ── Editing Panel ──────────────────────────────── */}
-        {editingItem && (
+        {/* ── Editing Panel for a single pending item ── */}
+        {editingItem && phase === 'edit' && (
           <div style={{
             borderTop: '1px solid var(--border-default)',
             background: 'var(--bg-elevated)',
-            padding: '16px 20px',
-            maxHeight: '50vh',
+            padding: '14px 16px',
+            maxHeight: '45vh',
             overflowY: 'auto',
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-              <p style={{ fontWeight: 700, fontSize: 14 }}>Éditer : {editingItem.name}</p>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <p style={{ fontWeight: 700, fontSize: 13, color: 'var(--amber)' }}>Modifier : {editingItem.name}</p>
               <button className="btn-icon-sm" onClick={() => setEditingId(null)}>✕</button>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <input
                 className="input input-sm"
-                placeholder="Nom du vêtement"
+                placeholder="Nom de la pièce"
                 value={editingItem.name}
                 onChange={e => updateItem(editingItem.id, { name: e.target.value })}
               />
@@ -349,9 +390,9 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
                 <select
                   className="input input-sm select"
                   value={editingItem.category}
-                  onChange={e => updateItem(editingItem.id, { category: e.target.value })}
+                  onChange={e => updateItem(editingItem.id, { category: e.target.value as CategoryType })}
                 >
-                  {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                  {CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.label}</option>)}
                 </select>
                 <input
                   className="input input-sm"
@@ -359,48 +400,23 @@ export default function BulkUploadModal({ onClose, onSave }: BulkUploadModalProp
                   value={editingItem.brand}
                   onChange={e => updateItem(editingItem.id, { brand: e.target.value })}
                 />
-                <input
-                  className="input input-sm"
-                  placeholder="Couleur"
-                  value={editingItem.color}
-                  onChange={e => updateItem(editingItem.id, { color: e.target.value })}
-                />
-                <input
-                  className="input input-sm"
-                  type="number"
-                  placeholder="Prix (€)"
-                  value={editingItem.price}
-                  onChange={e => updateItem(editingItem.id, { price: e.target.value })}
-                />
-              </div>
-              {/* Seasons */}
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {SEASONS.map(s => (
-                  <button
-                    key={s}
-                    className={`chip ${editingItem.seasons.includes(s) ? 'active-amber' : ''}`}
-                    style={{ fontSize: 11 }}
-                    onClick={() => toggleSeason(editingItem.id, s)}
-                  >
-                    {s}
-                  </button>
-                ))}
               </div>
             </div>
           </div>
         )}
 
         {/* ── Footer CTA ─────────────────────────────────── */}
-        {(phase === 'edit') && items.length > 0 && (
-          <div style={{ padding: '12px 20px 20px', borderTop: '1px solid var(--border-subtle)', flexShrink: 0 }}>
+        {phase === 'edit' && items.length > 0 && (
+          <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-subtle)', flexShrink: 0 }}>
             <button
+              type="button"
               id="btn-save-bulk"
               className="btn btn-amber"
-              style={{ width: '100%', fontSize: 15, padding: '15px 24px' }}
+              style={{ width: '100%', fontSize: 15, padding: '15px 20px' }}
               onClick={saveAll}
               disabled={saving}
             >
-              💾 Sauvegarder {items.length} pièce{items.length > 1 ? 's' : ''}
+              {saving ? '⏳ Enregistrement…' : `✓ Tout enregistrer (${items.length} pièces)`}
             </button>
           </div>
         )}

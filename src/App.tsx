@@ -66,12 +66,9 @@ function App() {
         setShowOnboarding(true);
       }
 
-      // Seed DB if empty
-      const count = await db.items.count();
-      if (count === 0) {
-        const { seedInitialData } = await import('./db/initialSeed');
-        await seedInitialData();
-      }
+      // Seed DB or refresh imagery
+      const { seedInitialData } = await import('./db/initialSeed');
+      await seedInitialData();
 
       await loadItems();
       setLoading(false);
