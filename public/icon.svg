@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FAF7F2" />
+      <stop offset="100%" stop-color="#F1ECE1" />
+    </linearGradient>
+    <linearGradient id="peachGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E28B68" />
+      <stop offset="100%" stop-color="#C86D51" />
+    </linearGradient>
+    <linearGradient id="slateGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2D3A33" />
+      <stop offset="100%" stop-color="#19231E" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background rounded canvas -->
+  <rect width="512" height="512" rx="128" fill="url(#bgGrad)" />
+  <rect x="2" y="2" width="508" height="508" rx="126" fill="none" stroke="#E3DACB" stroke-width="4" opacity="0.6" />
+
+  <!-- Magpie / Margot stylized mascot -->
+  <g transform="translate(130, 95) scale(1.35)">
+    <!-- Tail feathers -->
+    <path d="M 122 118 Q 160 145 188 200 L 195 212 L 180 208 L 155 188 Q 130 168 116 142 Q 110 128 122 118 Z" fill="url(#slateGrad)" />
+    <path d="M 188 200 L 195 212 L 180 208 L 174 198 Z" fill="#151E1A" />
+    
+    <!-- White body belly -->
+    <path d="M 38 95 C 36 60 70 32 105 36 C 138 40 144 70 142 95 C 145 145 138 180 122 190 C 92 198 58 188 46 170 C 32 145 36 110 38 95 Z" fill="#FFFFFF" />
+
+    <!-- Dark wing -->
+    <path d="M 95 75 C 130 78 150 95 152 130 C 154 165 142 184 122 188 C 102 188 92 175 90 150 C 88 120 88 95 95 75 Z" fill="url(#slateGrad)" />
+    
+    <!-- Terracotta / Peach chest ribbon accent -->
+    <g>
+      <path d="M 40 99 Q 80 106 130 100 L 132 121 Q 80 126 42 121 Z" fill="url(#peachGrad)" />
+      <ellipse cx="86" cy="112" rx="8" ry="5" fill="#B8704F" opacity="0.5" />
+      <path d="M 42 121 Q 36 138 40 152 L 46 142 Q 50 132 48 122 Z" fill="#D88A6A" />
+    </g>
+
+    <!-- Head & Beak -->
+    <g transform="rotate(-5 80 88)">
+      <path d="M 42 58 C 40 28 68 22 86 24 C 110 26 118 44 116 65 C 114 84 95 92 78 91 C 58 90 44 80 42 58 Z" fill="url(#slateGrad)" />
+      <path d="M 52 42 C 65 32 100 32 112 46 C 112 58 96 60 80 60 C 64 60 52 54 52 42 Z" fill="#3D5248" opacity="0.8" />
+      <!-- Beak -->
+      <path d="M 44 62 L 12 70 L 44 80 Z" fill="#C86D51" />
+      <path d="M 12 70 L 44 80 L 44 75 L 24 73 Z" fill="#9C442A" opacity="0.9" />
+      <!-- Eye -->
+      <circle cx="65" cy="54" r="2.5" fill="#FFFFFF" />
+      <circle cx="65" cy="54" r="1.2" fill="#151E1A" />
+    </g>
+
+    <!-- Legs -->
+    <g stroke="#2D3A33" stroke-width="2.5" stroke-linecap="round">
+      <line x1="78" y1="190" x2="76" y2="208" />
+      <line x1="98" y1="190" x2="100" y2="208" />
+      <path d="M 76 208 L 70 214 M 76 208 L 76 215 M 76 208 L 82 214" fill="none" stroke-width="2" />
+      <path d="M 100 208 L 94 214 M 100 208 L 100 215 M 100 208 L 106 214" fill="none" stroke-width="2" />
+    </g>
+  </g>
+
+  <!-- Elegant brand signature at bottom -->
+  <text x="256" y="445" font-family="'Newsreader', 'Playfair Display', Georgia, serif" font-size="34" font-weight="500" font-style="italic" fill="#1F2A26" text-anchor="middle" letter-spacing="-0.5">
+    OpenMargot<tspan fill="#D87D56" font-style="normal">.</tspan>
+  </text>
+</svg>
